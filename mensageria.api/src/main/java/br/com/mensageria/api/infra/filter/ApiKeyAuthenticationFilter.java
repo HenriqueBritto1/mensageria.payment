@@ -32,6 +32,7 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                         null,
                         List.of(new SimpleGrantedAuthority("ROLE_MERCHANT"))
                 );
+                authentication.setDetails(apiClients.getId());
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
         }else{

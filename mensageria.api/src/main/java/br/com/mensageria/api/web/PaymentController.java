@@ -5,7 +5,10 @@ import br.com.mensageria.api.application.dto.PaymentCancelResponseDTO;
 import br.com.mensageria.api.application.dto.PaymentRequestDTO;
 import br.com.mensageria.api.application.dto.PaymentResponseDTO;
 import br.com.mensageria.commons.dto.PaymentReceiveDTO;
+import br.com.mensageria.api.infra.filter.IdempotencyFilter;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -20,6 +23,8 @@ public class PaymentController {
     private PaymentService paymentService;
 
     @PostMapping
+    @Parameter(in = ParameterIn.HEADER, name = IdempotencyFilter.HEADER, required = true,
+            description = "Chave única por operação. Reenvios com a mesma chave retornam a resposta original.")
     @Operation(summary = "Realizar pagamento", description = "Cria order de pagamento diretamente com a API do mercado pago.")
     public ResponseEntity<PaymentResponseDTO> payment(@RequestBody @Valid PaymentRequestDTO pagamento){
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(paymentService.makePayment(pagamento));
@@ -32,12 +37,16 @@ public class PaymentController {
     }
 
     @DeleteMapping("/{transactionId}")
+    @Parameter(in = ParameterIn.HEADER, name = IdempotencyFilter.HEADER, required = true,
+            description = "Chave única por operação. Reenvios com a mesma chave retornam a resposta original.")
     @Operation(summary = "Cancelar pagamento", description = "Cancela ordem de pagamento")
     public ResponseEntity<PaymentCancelResponseDTO> cancelOrder(@PathVariable String transactionId){
         return ResponseEntity.ok(paymentService.cancelOrder(transactionId));
     }
 
     @PostMapping("/refund/{transactionId}")
+    @Parameter(in = ParameterIn.HEADER, name = IdempotencyFilter.HEADER, required = true,
+            description = "Chave única por operação. Reenvios com a mesma chave retornam a resposta original.")
     @Operation(summary = "Reembolsar pagamento", description = "Reembolsa transação completa")
     public ResponseEntity<PaymentResponseDTO> refundTransaction(@PathVariable String transactionId){
         return ResponseEntity.ok(paymentService.refund(transactionId));
