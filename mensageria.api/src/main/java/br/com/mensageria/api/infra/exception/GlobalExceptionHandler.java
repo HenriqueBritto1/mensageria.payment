@@ -94,4 +94,5 @@ public class GlobalExceptionHandler {
                 new ResponseError(HttpStatus.NOT_FOUND.value(), e.getMessage())
         );
     }
+
 }
