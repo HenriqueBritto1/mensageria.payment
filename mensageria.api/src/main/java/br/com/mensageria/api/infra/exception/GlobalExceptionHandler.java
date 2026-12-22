@@ -1,5 +1,7 @@
 package br.com.mensageria.api.infra.exception;
 
+import br.com.mensageria.commons.exceptions.IdempotencyConflictException;
+import br.com.mensageria.commons.exceptions.IdempotencyKeyMismatchException;
 import br.com.mensageria.commons.exceptions.InsuficientBalanceException;
 import br.com.mensageria.commons.exceptions.PaymentError;
 import br.com.mensageria.commons.exceptions.PaymentNotFound;
@@ -54,6 +56,32 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(IdempotencyConflictException.class)
+    @ApiResponse(
+            responseCode = "409",
+            description = "Requisição ainda em processamento",
+            content = @Content(schema = @Schema(implementation = ResponseError.class))
+    )
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ResponseEntity<ResponseError> handleException(IdempotencyConflictException e){
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new ResponseError(HttpStatus.CONFLICT.value(), e.getMessage())
+        );
+    }
+
+    @ExceptionHandler(IdempotencyKeyMismatchException.class)
+    @ApiResponse(
+            responseCode = "422",
+            description = "Chave de idempotência reutilizada com payload diferente",
+            content = @Content(schema = @Schema(implementation = ResponseError.class))
+    )
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+    public ResponseEntity<ResponseError> handleException(IdempotencyKeyMismatchException e){
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(
+                new ResponseError(HttpStatus.UNPROCESSABLE_CONTENT.value(), e.getMessage())
+        );
+    }
+
     @ExceptionHandler(PaymentNotFound.class)
     @ApiResponse(
             responseCode = "404",
@@ -66,4 +94,5 @@ public class GlobalExceptionHandler {
                 new ResponseError(HttpStatus.NOT_FOUND.value(), e.getMessage())
         );
     }
+
 }

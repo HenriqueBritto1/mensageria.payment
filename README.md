@@ -76,6 +76,23 @@ INSERT INTO api_clients (nome, api_key, ativo, data_criacao)
 VALUES ('Meu Cliente', 'SUA_API_KEY_AQUI', true, CURRENT_TIMESTAMP);
 ```
 
+## 🔁 Idempotência
+
+Os endpoints que alteram estado (`POST /api/payment`, `DELETE /api/payment/{transactionId}` e `POST /api/payment/refund/{transactionId}`) exigem o header:
+```http
+X-Idempotency-Key: <CHAVE_UNICA_DA_OPERACAO>
+```
+
+- A chave é escopada por loja (`api_clients.id`), possui no máximo 255 caracteres e expira em 24 horas.
+- Reenviar a mesma chave com o mesmo payload retorna a resposta original (com o header `X-Idempotency-Replayed: true`), sem reprocessar.
+- Respostas `5xx` não são armazenadas: a chave é liberada para nova tentativa.
+
+| Situação | Status |
+|---|---|
+| Header ausente ou inválido | 400 |
+| Mesma chave ainda em processamento | 409 |
+| Mesma chave com payload diferente | 422 |
+
 ## 📡 Endpoints Disponíveis
 
 A documentação interativa (Swagger) pode ser acessada em `http://localhost:8080/swagger-ui/index.html` ou `/v3/api-docs` (esses caminhos são liberados sem autenticação).
