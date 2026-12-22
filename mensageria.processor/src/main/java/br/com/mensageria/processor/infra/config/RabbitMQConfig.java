@@ -5,6 +5,7 @@ import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import br.com.mensageria.processor.application.ProcessorService;
 import org.springframework.amqp.rabbit.retry.RejectAndDontRequeueRecoverer;
 
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
@@ -126,7 +127,9 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(ConnectionFactory connectionFactory, MessageConverter jacksonMessageConverter) {
+    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(ConnectionFactory connectionFactory, MessageConverter jacksonMessageConverter,
+                                                                               ProcessorService processorService) {
+        RejectAndDontRequeueRecoverer sendToDlq = new RejectAndDontRequeueRecoverer();
         SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
         factory.setConnectionFactory(connectionFactory);
         factory.setMessageConverter(jacksonMessageConverter);
@@ -134,7 +137,16 @@ public class RabbitMQConfig {
         factory.setAdviceChain(RetryInterceptorBuilder.stateless()
                         .maxRetries(3)
                         .backOffOptions(1000, 1.0, 10000)
-                        .recoverer(new RejectAndDontRequeueRecoverer())
+                        // Retries esgotados: grava a falha no banco e rejeita a mensagem, que vai para a DLQ.
+                        .recoverer((message, cause) -> {
+                            try {
+                                processorService.recordExhausted(
+                                        message.getMessageProperties().getConsumerQueue(),
+                                        String.valueOf(jacksonMessageConverter.fromMessage(message)),
+                                        cause);
+                            } catch (RuntimeException e) {}
+                            sendToDlq.recover(message, cause);
+                        })
                         .build()
         );
         return factory;

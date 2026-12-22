@@ -51,7 +51,6 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !(authentication.getDetails() instanceof Long apiClientId)) {
-            // Não autenticado: deixa a autorização do Spring Security rejeitar o request
             filterChain.doFilter(request, response);
             return;
         }
@@ -64,7 +63,6 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             String requestHash = hash(request.getMethod(), request.getRequestURI(), cachedRequest.getBody());
             record = idempotencyService.begin(apiClientId, key, requestHash);
         } catch (IllegalArgumentException | IdempotencyConflictException | IdempotencyKeyMismatchException e) {
-            // Delega ao GlobalExceptionHandler para manter o formato padrão de erro
             exceptionResolver.resolveException(request, response, null, e);
             return;
         }
@@ -97,7 +95,6 @@ public class IdempotencyFilter extends OncePerRequestFilter {
                         new String(wrappedResponse.getContentAsByteArray(), StandardCharsets.UTF_8)
                 );
             } else {
-                // Erro possivelmente transitório: libera a chave para o cliente tentar novamente
                 idempotencyService.release(record);
             }
         } catch (RuntimeException e) {

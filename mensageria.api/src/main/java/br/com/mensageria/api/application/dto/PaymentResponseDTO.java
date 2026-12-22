@@ -5,8 +5,7 @@ import br.com.mensageria.commons.enums.PaymentStatus;
 import java.util.UUID;
 
 public record PaymentResponseDTO(
-        UUID transactionId,
-        String correlationId,
+        UUID id,
         PaymentStatus status,
         String message
 ) {

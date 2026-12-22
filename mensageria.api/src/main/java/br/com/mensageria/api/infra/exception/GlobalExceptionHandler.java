@@ -3,6 +3,8 @@ package br.com.mensageria.api.infra.exception;
 import br.com.mensageria.commons.exceptions.IdempotencyConflictException;
 import br.com.mensageria.commons.exceptions.IdempotencyKeyMismatchException;
 import br.com.mensageria.commons.exceptions.InsuficientBalanceException;
+import br.com.mensageria.commons.exceptions.MessagingUnavailableException;
+import br.com.mensageria.commons.exceptions.PaymentStateConflictException;
 import br.com.mensageria.commons.exceptions.PaymentError;
 import br.com.mensageria.commons.exceptions.PaymentNotFound;
 import br.com.mensageria.commons.exceptions.ResponseError;
@@ -95,4 +97,29 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(PaymentStateConflictException.class)
+    @ApiResponse(
+            responseCode = "409",
+            description = "Status atual do pagamento não permite a operação",
+            content = @Content(schema = @Schema(implementation = ResponseError.class))
+    )
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ResponseEntity<ResponseError> handleException(PaymentStateConflictException e){
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new ResponseError(HttpStatus.CONFLICT.value(), e.getMessage())
+        );
+    }
+
+    @ExceptionHandler(MessagingUnavailableException.class)
+    @ApiResponse(
+            responseCode = "503",
+            description = "Fila de processamento indisponível",
+            content = @Content(schema = @Schema(implementation = ResponseError.class))
+    )
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public ResponseEntity<ResponseError> handleException(MessagingUnavailableException e){
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(
+                new ResponseError(HttpStatus.SERVICE_UNAVAILABLE.value(), e.getMessage())
+        );
+    }
 }

@@ -10,4 +10,5 @@ import java.util.UUID;
 @Repository
 public interface PaymentRequestRepository extends JpaRepository<PaymentRequest, UUID> {
     Optional<PaymentRequest> findById(UUID id);
+    Optional<PaymentRequest> findByCorrelationId(String correlationId);
 }

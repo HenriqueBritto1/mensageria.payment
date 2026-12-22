@@ -18,6 +18,7 @@ public record PaymentReceiveDTO(
         String clientToken,
         String callbackUrl,
         String ticketUrl,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String rejectedReason
 ) {
 }

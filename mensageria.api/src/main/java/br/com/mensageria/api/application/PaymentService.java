@@ -1,6 +1,5 @@
 package br.com.mensageria.api.application;
 
-import br.com.mensageria.api.application.dto.PaymentCancelResponseDTO;
 import br.com.mensageria.api.application.dto.PaymentRequestDTO;
 import br.com.mensageria.api.application.dto.PaymentResponseDTO;
 import br.com.mensageria.api.infra.PaymentPublisher;
@@ -11,6 +10,9 @@ import br.com.mensageria.commons.dto.*;
 import br.com.mensageria.commons.enums.CurrencyEnum;
 import br.com.mensageria.commons.enums.PaymentStatus;
 import br.com.mensageria.commons.enums.TypePayment;
+import br.com.mensageria.commons.exceptions.MessagingUnavailableException;
+import br.com.mensageria.commons.exceptions.PaymentNotFound;
+import br.com.mensageria.commons.exceptions.PaymentStateConflictException;
 import com.google.gson.Gson;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +27,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -40,7 +43,15 @@ public class PaymentService {
 
     private final Gson gson = new Gson();
 
-    private ObjectMapper mapper = new ObjectMapper();
+    private static final Set<PaymentStatus> BLOCKED_FOR_OPERATION = Set.of(
+            PaymentStatus.PENDING,
+            PaymentStatus.CANCELED,
+            PaymentStatus.REFUNDED,
+            PaymentStatus.FAILED,
+            PaymentStatus.EXPIRED,
+            PaymentStatus.CANCEL_REQUESTED,
+            PaymentStatus.REFUND_REQUESTED
+    );
 
     public PaymentResponseDTO makePayment(PaymentRequestDTO pagamentoRequest){
         log.info("Iniciando processo de pagamento");
@@ -83,11 +94,18 @@ public class PaymentService {
                 pagamentoRequest.payer().getAddress()
         );
 
-        PaymentReceiveDTO receiveDTO = publisher.publishAndReceivePayment(gson.toJson(dto));
-        log.info("Order criada com sucesso!");
+        try {
+            publisher.publishPayment(gson.toJson(dto));
+        } catch (MessagingUnavailableException e) {
+            payment.setStatus(PaymentStatus.FAILED);
+            payment.setRejectedReason("Falha ao enviar para processamento");
+            payment.setUpdatedAt(OffsetDateTime.now());
+            paymentRequestRepository.save(payment);
+            throw e;
+        }
+        log.info("Pagamento enviado para processamento. Id: " + payment.getId());
         return new PaymentResponseDTO(
-                receiveDTO.id(),
-                receiveDTO.orderId(),
+                payment.getId(),
                 payment.getStatus(),
                 "Enviado para processamento"
         );
@@ -107,7 +125,6 @@ public class PaymentService {
         if(pagamento.total_amount().compareTo(BigDecimal.ZERO)<=0){
             throw new IllegalArgumentException("valor inválido!");
         }
-        //validação simulada: só permitido BRL
         if(CurrencyEnum.valueOf(pagamento.currency().toUpperCase()) != CurrencyEnum.BRL){
             throw new IllegalArgumentException("Moeda não suportada!");
         }
@@ -169,30 +186,56 @@ public class PaymentService {
 
 
     public PaymentReceiveDTO verifyOrder(String transactionId){
-        return publisher.publishAndReceive(transactionId);
+        PaymentRequest payment = findOwned(transactionId);
+        return publisher.publishAndReceive(payment.getCorrelationId());
     }
 
-    public PaymentCancelResponseDTO cancelOrder(String transactionId){
-        var response = publisher.publishAndReceiveCancel(transactionId);
-        return new PaymentCancelResponseDTO(
-                response.id(),
-                response.amount(),
-                response.currency(),
-                response.externalReference(),
-                response.status(),
-                response.orderId(),
-                response.createdAt(),
-                "Order cancelada com sucesso!"
-        );
+    public PaymentResponseDTO cancelOrder(String transactionId){
+        return requestOperation(transactionId, PaymentStatus.CANCEL_REQUESTED,
+                "Cancelamento enviado para processamento");
     }
 
     public PaymentResponseDTO refund(String transactionId){
-        PaymentReceiveDTO response = publisher.publishAndReceiveRefund(transactionId);
-        return new PaymentResponseDTO(
-                response.id(),
-                response.orderId(),
-                response.status(),
-                "Transação reembolsada com sucesso!"
-        );
+        return requestOperation(transactionId, PaymentStatus.REFUND_REQUESTED,
+                "Reembolso enviado para processamento");
+    }
+
+    private PaymentResponseDTO requestOperation(String transactionId, PaymentStatus requested, String message) {
+        PaymentRequest payment = findOwned(transactionId);
+        PaymentStatus previous = payment.getStatus();
+
+        if (BLOCKED_FOR_OPERATION.contains(previous)) {
+            throw new PaymentStateConflictException("Operação não permitida para pagamento com status " + previous);
+        }
+        if (paymentRequestRepository.transitionStatus(
+                payment.getId(), previous, requested, null, OffsetDateTime.now()) == 0) {
+            throw new PaymentStateConflictException("Pagamento alterado por outra operação, consulte o status atual");
+        }
+
+        try {
+            if (requested == PaymentStatus.CANCEL_REQUESTED) {
+                publisher.publishCancel(payment.getCorrelationId());
+            } else {
+                publisher.publishRefund(payment.getCorrelationId());
+            }
+        } catch (MessagingUnavailableException e) {
+            paymentRequestRepository.transitionStatus(
+                    payment.getId(), requested, previous, payment.getRejectedReason(), OffsetDateTime.now());
+            throw e;
+        }
+        return new PaymentResponseDTO(payment.getId(), requested, message);
+    }
+
+    private PaymentRequest findOwned(String transactionId) {
+        UUID id;
+        try {
+            id = UUID.fromString(transactionId);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("transactionId inválido");
+        }
+        String merchantId = SecurityContextHolder.getContext().getAuthentication().getName();
+        return paymentRequestRepository.findById(id)
+                .filter(p -> Objects.equals(p.getMerchantId(), merchantId))
+                .orElseThrow(() -> new PaymentNotFound("Pagamento não encontrado"));
     }
 }

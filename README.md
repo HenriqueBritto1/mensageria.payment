@@ -93,26 +93,64 @@ X-Idempotency-Key: <CHAVE_UNICA_DA_OPERACAO>
 | Mesma chave ainda em processamento | 409 |
 | Mesma chave com payload diferente | 422 |
 
+Respostas `409` de status do pagamento (ver abaixo) também ficam gravadas na chave. Para tentar a operação de novo depois de um `409`, envie uma **chave nova**.
+
+## ⏳ Fluxo assíncrono
+
+Criar, cancelar e reembolsar são assíncronos. A API valida, grava, publica a mensagem no RabbitMQ e responde `202 Accepted` na hora, sem esperar o Mercado Pago:
+
+```json
+{ "id": "<transactionId>", "status": "PENDING", "message": "Enviado para processamento" }
+```
+
+O resultado é descoberto consultando `GET /api/payment/{transactionId}` (polling):
+
+| Operação | Status logo após o 202 | Sucesso | Falha |
+|---|---|---|---|
+| Criar | `PENDING` | `PROCESSING` (e depois o status do Mercado Pago) | `FAILED`, com `rejectedReason` |
+| Cancelar | `CANCEL_REQUESTED` | `CANCELED` | volta ao status anterior, com `rejectedReason` |
+| Reembolsar | `REFUND_REQUESTED` | `REFUNDED` | volta ao status anterior, com `rejectedReason` |
+
+Regras de cancelar e reembolsar, verificadas antes do 202:
+
+| Situação | Status |
+|---|---|
+| Pagamento inexistente ou de outra loja | 404 |
+| Pagamento ainda `PENDING`, já `CANCELED`/`REFUNDED`/`FAILED`/`EXPIRED`, ou com cancelamento/reembolso em andamento | 409 |
+| Fila indisponível (nada é alterado; pode tentar de novo com a mesma chave de idempotência) | 503 |
+
+Nos demais status a decisão é do Mercado Pago: se ele recusar, a falha aparece no `GET` em `rejectedReason`.
+
+No processor, erros definitivos do Mercado Pago (400, 401, 403, 404, 409, 422) são gravados e a mensagem é confirmada, sem retry. Erros passageiros (rede, 423, 429, 5xx) têm 3 novas tentativas; ao esgotar, a falha é gravada e a mensagem vai para a DLQ. As tabelas `payment_request` e `payment` se ligam pelo `correlation_id`, que também identifica o pagamento nas mensagens.
+
+**Limitações conhecidas:** o `callbackUrl` ainda não é chamado (sem webhook); se a API cair entre gravar e publicar, o registro fica `PENDING` sem mensagem na fila (não há outbox nem rotina de reconciliação).
+
+**⚠️ Banco já existente:** os status `CANCEL_REQUESTED` e `REFUND_REQUESTED` são novos. Se a tabela `payment_request` foi criada pelo Hibernate antes desta versão, a constraint de valores permitidos da coluna `status` não é atualizada pelo `ddl-auto: update` e precisa ser removida:
+
+```sql
+ALTER TABLE payment_request DROP CONSTRAINT IF EXISTS payment_request_status_check;
+```
+
 ## 📡 Endpoints Disponíveis
 
 A documentação interativa (Swagger) pode ser acessada em `http://localhost:8080/swagger-ui/index.html` ou `/v3/api-docs` (esses caminhos são liberados sem autenticação).
 
 ### 1. Realizar pagamento
 **POST** `/api/payment`
-Cria ordem de pagamento, grava na base e envia para a fila do RabbitMQ.
+Valida o pagamento, grava na base e envia para a fila do RabbitMQ.
 **Retorna:** 202 ACCEPTED
 
 ### 2. Consultar pagamento
 **GET** `/api/payment/{transactionId}`
-Verifica informações do pagamento e status atual na base de dados.
+Devolve as informações do pagamento com o status atual, consultando o Mercado Pago quando a order já existe.
 **Retorna:** 200 OK
 
 ### 3. Cancelar pagamento
 **DELETE** `/api/payment/{transactionId}`
-Cancela ordem de pagamento.
-**Retorna:** 200 OK
+Solicita o cancelamento da ordem de pagamento.
+**Retorna:** 202 ACCEPTED
 
 ### 4. Reembolsar pagamento
 **POST** `/api/payment/refund/{transactionId}`
-Reembolsa uma transação completa.
-**Retorna:** 200 OK
+Solicita o reembolso total da transação.
+**Retorna:** 202 ACCEPTED

@@ -10,9 +10,9 @@ public class PaymentProcessorConsumer {
     @Autowired
     private ProcessorService service;
 
-    @RabbitListener(queues = "payment.validated")
-    public Object process(String dto){
-        return service.process(dto);
+    @RabbitListener(queues = ProcessorService.QUEUE_CREATE)
+    public void process(String dto){
+        service.process(dto);
     }
 
     @RabbitListener(queues = "payment.notification")
@@ -20,13 +20,13 @@ public class PaymentProcessorConsumer {
         return service.verify(dto);
     }
 
-    @RabbitListener(queues = "payment.cancel")
-    public Object cancel(String dto){
-        return service.cancel(dto);
+    @RabbitListener(queues = ProcessorService.QUEUE_CANCEL)
+    public void cancel(String dto){
+        service.cancel(dto);
     }
 
-    @RabbitListener(queues = "payment.refund")
-    public Object change(String dto){
-        return service.refund(dto);
+    @RabbitListener(queues = ProcessorService.QUEUE_REFUND)
+    public void refund(String dto){
+        service.refund(dto);
     }
 }

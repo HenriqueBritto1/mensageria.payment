@@ -13,7 +13,9 @@ import java.util.UUID;
 
 @Repository
 public interface IdempotencyKeyRepository extends JpaRepository<IdempotencyKey, UUID> {
-    Optional<IdempotencyKey> findByApiClientIdAndIdempotencyKey(Long apiClientId, String idempotencyKey);
+    @Query("SELECT i FROM IdempotencyKey i WHERE i.apiClientId.id = :apiClientId AND i.idempotencyKey = :idempotencyKey")
+    Optional<IdempotencyKey> findByApiClientIdAndIdempotencyKey(@Param("apiClientId") Long apiClientId,
+                                                                @Param("idempotencyKey") String idempotencyKey);
 
     @Modifying
     @Query("DELETE FROM IdempotencyKey i WHERE i.expiresAt < :now")

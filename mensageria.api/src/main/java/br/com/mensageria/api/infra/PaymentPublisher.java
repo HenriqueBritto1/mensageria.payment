@@ -1,7 +1,9 @@
 package br.com.mensageria.api.infra;
 
 import br.com.mensageria.commons.dto.PaymentReceiveDTO;
+import br.com.mensageria.commons.exceptions.MessagingUnavailableException;
 import br.com.mensageria.commons.exceptions.PaymentError;
+import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -22,44 +24,32 @@ public class PaymentPublisher {
         this.rabbitTemplate = rabbitTemplate;
     }
 
-    public void publish(Object json){
-        rabbitTemplate.convertAndSend(EXCHANGE_NAME, ROUTING_KEY, json);
+    public void publishPayment(String json){
+        send(ROUTING_KEY, json);
     }
 
-    public PaymentReceiveDTO publishAndReceive(String json){
+    public void publishCancel(String correlationId){
+        send(ROUTING_KEY_CANCEL, correlationId);
+    }
+
+    public void publishRefund(String correlationId){
+        send(ROUTING_KEY_REFUND, correlationId);
+    }
+
+    public PaymentReceiveDTO publishAndReceive(String correlationId){
         try {
-            Object response = rabbitTemplate.convertSendAndReceive(EXCHANGE_NAME, ROUTING_KEY_NOTIFICATION, json);
+            Object response = rabbitTemplate.convertSendAndReceive(EXCHANGE_NAME, ROUTING_KEY_NOTIFICATION, correlationId);
             return mapper.readValue((String) response, PaymentReceiveDTO.class);
         }catch (Exception e){
             throw new PaymentError("Erro ao buscar Pagamento");
         }
     }
 
-    public PaymentReceiveDTO publishAndReceivePayment(String json){
+    private void send(String routingKey, String payload) {
         try {
-            Object response = rabbitTemplate.convertSendAndReceive(EXCHANGE_NAME, ROUTING_KEY, json);
-            return mapper.readValue((String) response, PaymentReceiveDTO.class);
-        }catch (Exception e){
-            throw new PaymentError("Erro ao enviar Pagamento");
-        }
-    }
-
-    public PaymentReceiveDTO publishAndReceiveCancel(String json){
-        try {
-            Object response = rabbitTemplate.convertSendAndReceive(EXCHANGE_NAME, ROUTING_KEY_CANCEL, json);
-            System.out.println(response.toString());
-            return mapper.readValue((String) response, PaymentReceiveDTO.class);
-        }catch (Exception e){
-            throw new PaymentError("Erro ao cancelar Pagamento");
-        }
-    }
-
-    public PaymentReceiveDTO publishAndReceiveRefund(String json){
-        try {
-            Object response = rabbitTemplate.convertSendAndReceive(EXCHANGE_NAME, ROUTING_KEY_REFUND, json);
-            return mapper.readValue((String) response, PaymentReceiveDTO.class);
-        }catch (Exception e){
-            throw new PaymentError("Erro ao reembolsar Pagamento");
+            rabbitTemplate.convertAndSend(EXCHANGE_NAME, routingKey, payload);
+        } catch (AmqpException e) {
+            throw new MessagingUnavailableException("Fila de processamento indisponível, tente novamente", e);
         }
     }
 }

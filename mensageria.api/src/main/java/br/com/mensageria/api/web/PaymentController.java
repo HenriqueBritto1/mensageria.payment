@@ -1,7 +1,6 @@
 package br.com.mensageria.api.web;
 
 import br.com.mensageria.api.application.PaymentService;
-import br.com.mensageria.api.application.dto.PaymentCancelResponseDTO;
 import br.com.mensageria.api.application.dto.PaymentRequestDTO;
 import br.com.mensageria.api.application.dto.PaymentResponseDTO;
 import br.com.mensageria.commons.dto.PaymentReceiveDTO;
@@ -25,7 +24,7 @@ public class PaymentController {
     @PostMapping
     @Parameter(in = ParameterIn.HEADER, name = IdempotencyFilter.HEADER, required = true,
             description = "Chave única por operação. Reenvios com a mesma chave retornam a resposta original.")
-    @Operation(summary = "Realizar pagamento", description = "Cria order de pagamento diretamente com a API do mercado pago.")
+    @Operation(summary = "Realizar pagamento", description = "Valida, grava e envia o pagamento para processamento assíncrono. Acompanhe o resultado pelo GET.")
     public ResponseEntity<PaymentResponseDTO> payment(@RequestBody @Valid PaymentRequestDTO pagamento){
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(paymentService.makePayment(pagamento));
     }
@@ -39,16 +38,16 @@ public class PaymentController {
     @DeleteMapping("/{transactionId}")
     @Parameter(in = ParameterIn.HEADER, name = IdempotencyFilter.HEADER, required = true,
             description = "Chave única por operação. Reenvios com a mesma chave retornam a resposta original.")
-    @Operation(summary = "Cancelar pagamento", description = "Cancela ordem de pagamento")
-    public ResponseEntity<PaymentCancelResponseDTO> cancelOrder(@PathVariable String transactionId){
-        return ResponseEntity.ok(paymentService.cancelOrder(transactionId));
+    @Operation(summary = "Cancelar pagamento", description = "Solicita o cancelamento de forma assíncrona. Acompanhe o resultado pelo GET.")
+    public ResponseEntity<PaymentResponseDTO> cancelOrder(@PathVariable String transactionId){
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(paymentService.cancelOrder(transactionId));
     }
 
     @PostMapping("/refund/{transactionId}")
     @Parameter(in = ParameterIn.HEADER, name = IdempotencyFilter.HEADER, required = true,
             description = "Chave única por operação. Reenvios com a mesma chave retornam a resposta original.")
-    @Operation(summary = "Reembolsar pagamento", description = "Reembolsa transação completa")
+    @Operation(summary = "Reembolsar pagamento", description = "Solicita o reembolso total de forma assíncrona. Acompanhe o resultado pelo GET.")
     public ResponseEntity<PaymentResponseDTO> refundTransaction(@PathVariable String transactionId){
-        return ResponseEntity.ok(paymentService.refund(transactionId));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(paymentService.refund(transactionId));
     }
 }
